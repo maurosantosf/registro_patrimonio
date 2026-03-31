@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Registro de Patrimônio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+  <?!= include('Estilo'); ?>
+</head>
+<body>
+
+<!-- ===== SPLASH / LOADING ===== -->
+<div id="splash-screen">
+  <div class="splash-content">
+    <span class="material-icons-round splash-icon">inventory_2</span>
+    <h1>Patrimônio</h1>
+    <p>Carregando sistema...</p>
+    <div class="splash-bar"><div class="splash-bar-fill"></div></div>
+  </div>
+</div>
+
+<!-- ===== SIDEBAR ===== -->
+<nav class="sidebar" id="sidebar">
+  <div class="sidebar-header">
+    <span class="material-icons-round sidebar-logo-icon">inventory_2</span>
+    <div>
+      <span class="sidebar-title">Patrimônio</span>
+      <span class="sidebar-sub">Controle de Bens</span>
+    </div>
+  </div>
+  <ul class="nav-list">
+    <li class="nav-item active" data-tab="tab-movimentacao" id="nav-movimentacao">
+      <span class="material-icons-round">swap_vert</span>
+      <span>Movimentação</span>
+    </li>
+    <li class="nav-item" data-tab="tab-registro" id="nav-registro">
+      <span class="material-icons-round">add_box</span>
+      <span>Novo Registro</span>
+    </li>
+    <li class="nav-item" data-tab="tab-relatorio" id="nav-relatorio">
+      <span class="material-icons-round">assessment</span>
+      <span>Relatório</span>
+    </li>
+    <li class="nav-item" data-tab="tab-inventario" id="nav-inventario">
+      <span class="material-icons-round">fact_check</span>
+      <span>Inventário</span>
+    </li>
+  </ul>
+  <div class="sidebar-footer">
+    <span class="material-icons-round">settings</span>
+    <span>Sistema v1.0</span>
+  </div>
+</nav>
+
+<!-- ===== MAIN CONTENT ===== -->
+<main class="main-content" id="main-content">
+
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <button class="sidebar-toggle" id="sidebar-toggle" onclick="toggleSidebar()">
+      <span class="material-icons-round">menu</span>
+    </button>
+    <div class="topbar-title" id="topbar-title">Movimentação</div>
+    <div class="topbar-actions">
+      <div class="status-indicator" id="status-indicator">
+        <span class="status-dot"></span>
+        <span id="status-text">Online</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===== TAB: MOVIMENTAÇÃO ===== -->
+  <section class="tab-content active" id="tab-movimentacao">
+    <div class="page-header">
+      <h1>Movimentação de Estoque</h1>
+      <p>Registre entradas e saídas de itens do patrimônio</p>
+    </div>
+
+    <div class="card-grid">
+      <div class="card span-full">
+        <div class="card-header">
+          <span class="material-icons-round">swap_vert</span>
+          <h2>Nova Movimentação</h2>
+        </div>
+        <div class="card-body">
+          <form id="form-movimentacao" onsubmit="return false;">
+
+            <!-- Tipo de Movimento -->
+            <div class="tipo-movimento-selector">
+              <button type="button" class="tipo-btn active" id="btn-entrada" onclick="selecionarTipo('Entrada')">
+                <span class="material-icons-round">arrow_downward</span>
+                Entrada
+              </button>
+              <button type="button" class="tipo-btn" id="btn-saida" onclick="selecionarTipo('Saída')">
+                <span class="material-icons-round">arrow_upward</span>
+                Saída
+              </button>
+            </div>
+            <input type="hidden" id="mov-tipo" value="Entrada">
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="mov-item-search">Item do Estoque *</label>
+                <div class="search-input-wrapper">
+                  <span class="material-icons-round search-icon-input">search</span>
+                  <input type="text" id="mov-item-search" placeholder="Digite para buscar..." autocomplete="off" oninput="buscarItem(this.value)">
+                </div>
+                <div class="dropdown-results" id="dropdown-items" style="display:none;"></div>
+                <input type="hidden" id="mov-id-patrimonio">
+                <div class="selected-item-badge" id="selected-item-display" style="display:none;"></div>
+              </div>
+              <div class="form-group">
+                <label for="mov-quantidade">Quantidade *</label>
+                <input type="number" id="mov-quantidade" placeholder="0" min="0.01" step="0.01">
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="mov-empresa">Empresa *</label>
+                <select id="mov-empresa">
+                  <option value="">Selecione...</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="mov-motivo">Motivo *</label>
+                <select id="mov-motivo">
+                  <option value="">Selecione...</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="mov-operador">Operador</label>
+                <input type="text" id="mov-operador" placeholder="Seu nome">
+              </div>
+              <div class="form-group">
+                <label for="mov-obs">Observação</label>
+                <input type="text" id="mov-obs" placeholder="Opcional...">
+              </div>
+            </div>
+
+            <div class="saldo-preview" id="saldo-preview" style="display:none;">
+              <span class="material-icons-round">account_balance</span>
+              <span>Saldo atual: <strong id="saldo-atual-display">-</strong></span>
+            </div>
+
+            <div class="form-actions">
+              <button type="button" class="btn btn-secondary" onclick="limparFormMovimentacao()">
+                <span class="material-icons-round">clear</span> Limpar
+              </button>
+              <button type="button" class="btn btn-primary" onclick="salvarMovimentacao()">
+                <span class="material-icons-round">save</span> Confirmar Movimentação
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== TAB: NOVO REGISTRO ===== -->
+  <section class="tab-content" id="tab-registro">
+    <div class="page-header">
+      <h1>Novo Registro de Patrimônio</h1>
+      <p>Cadastre novos itens no sistema</p>
+    </div>
+
+    <div class="card-grid">
+      <div class="card span-full">
+        <div class="card-header">
+          <span class="material-icons-round">add_box</span>
+          <h2>Dados do Item</h2>
+        </div>
+        <div class="card-body">
+          <form id="form-registro" onsubmit="return false;">
+            <div class="form-row">
+              <div class="form-group span-2">
+                <label for="reg-descricao">Descrição do Item *</label>
+                <input type="text" id="reg-descricao" placeholder="Ex: Palete PBR, Computador Dell, Resma Papel A4...">
+              </div>
+              <div class="form-group">
+                <label for="reg-categoria">Categoria *</label>
+                <select id="reg-categoria">
+                  <option value="">Selecione...</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="reg-empresa">Empresa Proprietária *</label>
+                <select id="reg-empresa">
+                  <option value="">Selecione...</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="reg-estado">Estado de Conservação *</label>
+                <select id="reg-estado">
+                  <option value="">Selecione...</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="reg-saldo">Saldo Inicial</label>
+                <input type="number" id="reg-saldo" placeholder="0" min="0" step="0.01" value="0">
+              </div>
+            </div>
+
+            <!-- Upload de Foto -->
+            <div class="form-group">
+              <label>Foto do Item</label>
+              <div class="upload-area" id="upload-area" onclick="document.getElementById('reg-foto-input').click()">
+                <span class="material-icons-round upload-icon">add_a_photo</span>
+                <p>Clique para selecionar uma foto</p>
+                <span class="upload-hint">JPG, PNG ou WEBP — Máx 5MB</span>
+                <input type="file" id="reg-foto-input" accept="image/*" style="display:none;" onchange="previewFoto(this)">
+              </div>
+              <div class="foto-preview-container" id="foto-preview-container" style="display:none;">
+                <img id="foto-preview-img" src="" alt="Preview">
+                <button type="button" class="btn-remove-foto" onclick="removerFoto()">
+                  <span class="material-icons-round">close</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="reg-obs">Observações</label>
+              <textarea id="reg-obs" placeholder="Informações adicionais sobre o item..." rows="3"></textarea>
+            </div>
+
+            <div class="form-actions">
+              <button type="button" class="btn btn-secondary" onclick="limparFormRegistro()">
+                <span class="material-icons-round">clear</span> Limpar
+              </button>
+              <button type="button" class="btn btn-primary" onclick="salvarRegistro()">
+                <span class="material-icons-round">save</span> Cadastrar Item
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== TAB: RELATÓRIO ===== -->
+  <section class="tab-content" id="tab-relatorio">
+    <div class="page-header">
+      <h1>Relatório Global</h1>
+      <p>Histórico completo de movimentações e estoque atual</p>
+    </div>
+
+    <!-- Sub-abas do relatório -->
+    <div class="sub-tabs">
+      <button class="sub-tab active" onclick="switchSubTab('estoque-table', this)">
+        <span class="material-icons-round">inventory</span> Estoque Atual
+      </button>
+      <button class="sub-tab" onclick="switchSubTab('historico-table', this)">
+        <span class="material-icons-round">history</span> Histórico
+      </button>
+    </div>
+
+    <!-- Filtros -->
+    <div class="card filters-card">
+      <div class="card-body filters-body">
+        <div class="filter-group">
+          <label><span class="material-icons-round">business</span> Empresa</label>
+          <select id="filtro-empresa" onchange="aplicarFiltros()">
+            <option value="">Todas</option>
+          </select>
+        </div>
+        <div class="filter-group" id="filtro-tipo-group">
+          <label><span class="material-icons-round">swap_vert</span> Tipo</label>
+          <select id="filtro-tipo" onchange="aplicarFiltros()">
+            <option value="">Todos</option>
+            <option value="Entrada">Entradas</option>
+            <option value="Saída">Saídas</option>
+          </select>
+        </div>
+        <div class="filter-group" id="filtro-motivo-group">
+          <label><span class="material-icons-round">label</span> Motivo</label>
+          <select id="filtro-motivo" onchange="aplicarFiltros()">
+            <option value="">Todos</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label><span class="material-icons-round">search</span> Buscar item</label>
+          <input type="text" id="filtro-descricao" placeholder="Descrição..." oninput="aplicarFiltros()">
+        </div>
+        <button class="btn btn-ghost" onclick="limparFiltros()">
+          <span class="material-icons-round">filter_alt_off</span> Limpar
+        </button>
+      </div>
+    </div>
+
+    <!-- Tabela Estoque -->
+    <div id="estoque-table" class="table-section">
+      <div class="card">
+        <div class="card-header space-between">
+          <div class="flex-row">
+            <span class="material-icons-round">inventory</span>
+            <h2>Estoque Atual</h2>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="carregarEstoque()">
+            <span class="material-icons-round">refresh</span>
+          </button>
+        </div>
+        <div class="table-wrapper">
+          <table id="tabela-estoque">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Descrição</th>
+                <th>Empresa</th>
+                <th>Saldo</th>
+                <th>Estado</th>
+                <th>Categoria</th>
+                <th>Foto</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-estoque">
+              <tr><td colspan="7" class="loading-row"><span class="material-icons-round spin">rotate_right</span> Carregando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-footer" id="footer-estoque"></div>
+      </div>
+    </div>
+
+    <!-- Tabela Histórico -->
+    <div id="historico-table" class="table-section" style="display:none;">
+      <div class="card">
+        <div class="card-header space-between">
+          <div class="flex-row">
+            <span class="material-icons-round">history</span>
+            <h2>Histórico de Movimentações</h2>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="carregarHistorico()">
+            <span class="material-icons-round">refresh</span>
+          </button>
+        </div>
+        <div class="table-wrapper">
+          <table id="tabela-historico">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Descrição</th>
+                <th>Empresa</th>
+                <th>Tipo</th>
+                <th>Qtde</th>
+                <th>Motivo</th>
+                <th>Operador</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-historico">
+              <tr><td colspan="7" class="loading-row"><span class="material-icons-round spin">rotate_right</span> Carregando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-footer" id="footer-historico"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== TAB: INVENTÁRIO ===== -->
+  <section class="tab-content" id="tab-inventario">
+    <div class="page-header">
+      <h1>Inventário</h1>
+      <p>Contagem física e conferência de estoque</p>
+    </div>
+
+    <div class="card-grid">
+      <div class="card span-full">
+        <div class="card-header space-between">
+          <div class="flex-row">
+            <span class="material-icons-round">fact_check</span>
+            <h2>Contagem Física</h2>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="carregarInventario()">
+            <span class="material-icons-round">refresh</span> Recarregar
+          </button>
+        </div>
+        <div class="card-body">
+          <div class="inv-info-banner">
+            <span class="material-icons-round">info</span>
+            <span>Preencha apenas as quantidades encontradas fisicamente. Campos vazios serão ignorados.</span>
+          </div>
+
+          <div class="form-group">
+            <label for="inv-operador">Operador Responsável pela Contagem</label>
+            <input type="text" id="inv-operador" placeholder="Seu nome">
+          </div>
+
+          <div class="table-wrapper" style="margin-top:1rem;">
+            <table id="tabela-inventario">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Descrição do Item</th>
+                  <th>Saldo no Sistema</th>
+                  <th>Contado Fisicamente</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-inventario">
+                <tr><td colspan="4" class="loading-row"><span class="material-icons-round spin">rotate_right</span> Carregando...</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="form-actions" style="margin-top: 1.5rem;">
+            <button type="button" class="btn btn-primary btn-large" onclick="salvarInventario()">
+              <span class="material-icons-round">save</span> Confirmar Inventário
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ===== TOAST NOTIFICATION ===== -->
+<div class="toast-container" id="toast-container"></div>
+
+<!-- ===== MODAL DE FOTO ===== -->
+<div class="modal-overlay" id="modal-foto" onclick="fecharModalFoto()" style="display:none;">
+  <div class="modal-foto-inner" onclick="event.stopPropagation()">
+    <button class="modal-close" onclick="fecharModalFoto()"><span class="material-icons-round">close</span></button>
+    <img id="modal-foto-img" src="" alt="Foto do item">
+  </div>
+</div>
+
+<?!= include('Script'); ?>
+</body>
+</html>

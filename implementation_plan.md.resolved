@@ -1,0 +1,45 @@
+# Implementation Plan: App de Registro de Patrimônio
+
+O objetivo principal deste plano é desenvolver um aplicativo para controlar e gerenciar o patrimônio (equipamentos, paletes, computadores, etc.) e bens de consumo (folha A4, etc.) próprios e de terceiros que a empresa utiliza, facilitando a prestação de contas com os clientes parceiros e o controle interno.
+
+## User Review Required
+
+> [!IMPORTANT]  
+> Confirmações necessárias para iniciar:
+> 1. **Tecnologia**: Utilizaremos a mesma stack contendo **Google Apps Script + Google Sheets**, hospedando o App Web no GAS?
+> 2. **Localização**: Este aplicativo será um sistema separado feito do zero em uma nova pasta, ou será integrado ao seu projeto já aberto atualmente (`Controle_Estoque_App`)?
+> 3. **Fotos**: A funcionalidade de "Foto" no registro exigirá que o Web App faça o upload do arquivo de imagem. Esse upload precisa de espaço em nuvem (vamos salvar diretamente em uma pasta específica do seu **Google Drive** e guardar a URL na planilha?).
+
+## Proposed Architecture
+- **Frontend**: Web App hospedado no Google Apps Script utilizando HTML, JS e CSS moderno (focado em responsividade e usabilidade clean/corporativa).
+- **Backend/API**: Google Apps Script (arquivos `.gs`) mediando a ponte entre o frontend e a planilha.
+- **Banco de Dados**: Google Sheets. Abas estruturadas atuarão como tabelas relacionais em banco de dados.
+
+## Banco de Dados Proposto (Abas do Google Sheets)
+1. **`ESTOQUE_BASE`**: Tabela mestre para armazenar o resumo estático/atualizado das configurações do patrimônio.
+   - Colunas: *ID_Patrimonio, Descricao, Empresa/Dono, Saldo_Atual, Estado_Conservacao, URL_Foto, Categoria (Patrimonio ou Consumo)*.
+2. **`MOVIMENTACOES`**: Histórico transacional (Log de entradas/saídas).
+   - Colunas: *ID_Movimentacao, ID_Patrimonio, Data, Empresa, Tipo_Movimento, Quantidade, Motivo_Movimentacao, Operador*.
+3. **`INVENTARIO_AJUSTES`**: Log das conferências e contagens.
+   - Colunas: *ID_Ajuste, Data, ID_Patrimonio, Qtde_Sistema, Qtde_Fisico_Contado, Divergencia, Acao_Tomada*.
+4. **`CONFIGURACOES`**: Listas auxiliares para preencher as seleções (dropdowns e selects).
+   - Colunas: *Nome_Empresa, Motivos_Movimentacao, Estados_Conservacao*.
+
+## Componentes Frontend
+O aplicativo terá as seguintes telas/seções (navegação por abas ou menu lateral):
+- **Registro Novo**: Modal/página dedicado para cadastrar novos itens do zero, com seleção de quem é a "Empresa" proprietária e upload de foto.
+- **Movimentação**: Formulário focado na rotina diária (Dar entrada ou saída de itens que já existem em estoque, indicando os motivos pré-estabelecidos).
+- **Relatório Global**: Uma interface no estilo "Data Table" poderosa onde todos os movimentos e estoques podem ser vistos. Haverá um painel de "Filtros" contendo:
+  - Filtro por Empresa
+  - Filtro por Descrição do Item
+  - Filtro por Tipo Movimentação (Entrada/Saída)
+  - Filtro por Estado (Novo/Usado/etc)
+  - Filtro por Motivo (Quebra/Perda/Devolução/etc)
+- **Inventário**: Tela focada na operação de checar estoque "cegamente", comparando o que tem no sistema e registrando a quebra, gerando uma movimentação de "Ajuste".
+
+## Verification Plan
+
+### Testes Manuais
+- O usuário criará a base das planilhas ou o novo ambiente no Apps Script e testaremos aba por aba.
+- Validaremos se o Upload das fotos está caindo no Google Drive corretamente, salvando as URLs e se renderizam no relatório.
+- Validaremos o cruzamento de filtros nos relatórios dinâmicos.

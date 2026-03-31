@@ -1,0 +1,605 @@
+<script>
+// =================================================================
+// SCRIPT DO CLIENTE — APP DE REGISTRO DE PATRIMÔNIO
+// =================================================================
+
+// ---- Estado Global ----
+var CONFIG = {};
+var ESTOQUE_CACHE = [];
+var HISTORICO_CACHE = [];
+var ESTOQUE_FILTRADO = [];
+var HISTORICO_FILTRADO = [];
+var CURRENT_SUBTAB = 'estoque-table';
+
+// =================================================================
+// INICIALIZAÇÃO
+// =================================================================
+document.addEventListener('DOMContentLoaded', function () {
+  // Simula carregamento e remove splash
+  setTimeout(function () {
+    inicializar();
+  }, 400);
+});
+
+function inicializar() {
+  google.script.run
+    .withSuccessHandler(function (res) {
+      if (res.success) {
+        CONFIG = res.data;
+        popularDropdowns();
+      }
+      removeSplash();
+      carregarEstoque();
+      carregarHistorico();
+    })
+    .withFailureHandler(function (err) {
+      removeSplash();
+      showToast('Erro ao carregar configurações: ' + err.message, 'error');
+    })
+    .getConfiguracoes();
+}
+
+function removeSplash() {
+  document.getElementById('splash-screen').classList.add('hidden');
+}
+
+// =================================================================
+// NAVEGAÇÃO
+// =================================================================
+function navegarPara(tabId) {
+  document.querySelectorAll('.tab-content').forEach(function (t) { t.classList.remove('active'); });
+  document.querySelectorAll('.nav-item').forEach(function (n) { n.classList.remove('active'); });
+
+  document.getElementById(tabId).classList.add('active');
+
+  var navMap = {
+    'tab-movimentacao': 'nav-movimentacao',
+    'tab-registro':     'nav-registro',
+    'tab-relatorio':    'nav-relatorio',
+    'tab-inventario':   'nav-inventario'
+  };
+  var titleMap = {
+    'tab-movimentacao': 'Movimentação',
+    'tab-registro':     'Novo Registro',
+    'tab-relatorio':    'Relatório Global',
+    'tab-inventario':   'Inventário'
+  };
+  var navEl = document.getElementById(navMap[tabId]);
+  if (navEl) navEl.classList.add('active');
+  document.getElementById('topbar-title').textContent = titleMap[tabId] || '';
+
+  if (tabId === 'tab-inventario') carregarInventario();
+}
+
+document.querySelectorAll('.nav-item').forEach(function (item) {
+  item.addEventListener('click', function () {
+    navegarPara(this.getAttribute('data-tab'));
+  });
+});
+
+function toggleSidebar() {
+  var sidebar = document.getElementById('sidebar');
+  var main    = document.getElementById('main-content');
+  if (window.innerWidth <= 768) {
+    sidebar.classList.toggle('mobile-open');
+  } else {
+    sidebar.classList.toggle('hidden');
+    main.classList.toggle('expanded');
+  }
+}
+
+function switchSubTab(subTabId, btn) {
+  document.querySelectorAll('.table-section').forEach(function (s) { s.style.display = 'none'; });
+  document.querySelectorAll('.sub-tab').forEach(function (b) { b.classList.remove('active'); });
+  document.getElementById(subTabId).style.display = 'block';
+  btn.classList.add('active');
+  CURRENT_SUBTAB = subTabId;
+
+  // Mostrar/ocultar filtros específicos de histórico
+  var isHistorico = subTabId === 'historico-table';
+  document.getElementById('filtro-tipo-group').style.display = isHistorico ? '' : 'none';
+  document.getElementById('filtro-motivo-group').style.display = isHistorico ? '' : 'none';
+}
+
+// =================================================================
+// DROPDOWNS
+// =================================================================
+function popularDropdowns() {
+  popularSelect('mov-empresa', CONFIG.empresas);
+  popularSelect('mov-motivo', CONFIG.motivos);
+  popularSelect('reg-empresa', CONFIG.empresas);
+  popularSelect('reg-estado', CONFIG.estados);
+  popularSelect('reg-categoria', CONFIG.categorias);
+  popularSelect('filtro-empresa', CONFIG.empresas, true);
+  popularSelect('filtro-motivo', CONFIG.motivos, true);
+}
+
+function popularSelect(id, values, withAll) {
+  var sel = document.getElementById(id);
+  if (!sel) return;
+  var current = sel.value;
+  var firstOpt = sel.options[0] ? sel.options[0].outerHTML : '';
+  sel.innerHTML = firstOpt;
+  values.forEach(function (v) {
+    var opt = document.createElement('option');
+    opt.value = v;
+    opt.textContent = v;
+    sel.appendChild(opt);
+  });
+  if (current) sel.value = current;
+}
+
+// =================================================================
+// MOVIMENTAÇÃO
+// =================================================================
+var itemSelecionado = null;
+
+function selecionarTipo(tipo) {
+  document.getElementById('mov-tipo').value = tipo;
+  document.getElementById('btn-entrada').classList.remove('active');
+  document.getElementById('btn-saida').classList.remove('active');
+  if (tipo === 'Entrada') {
+    document.getElementById('btn-entrada').classList.add('active');
+  } else {
+    document.getElementById('btn-saida').classList.add('active');
+  }
+}
+
+function buscarItem(query) {
+  var dropdown = document.getElementById('dropdown-items');
+  if (!query || query.length < 2) { dropdown.style.display = 'none'; return; }
+
+  var q = query.toLowerCase();
+  var resultados = ESTOQUE_CACHE.filter(function (item) {
+    return item.Descricao.toLowerCase().indexOf(q) !== -1 ||
+           item.ID_Patrimonio.toLowerCase().indexOf(q) !== -1;
+  });
+
+  if (resultados.length === 0) {
+    dropdown.innerHTML = '<div class="dropdown-item"><span class="item-name">Nenhum item encontrado</span></div>';
+    dropdown.style.display = 'block';
+    return;
+  }
+
+  dropdown.innerHTML = resultados.slice(0, 8).map(function (item) {
+    return '<div class="dropdown-item" onclick="selecionarItem(\'' + item.ID_Patrimonio + '\')">' +
+      '<span class="item-name">' + item.Descricao + '</span>' +
+      '<span class="item-meta">' + item.Empresa_Dona + ' · ' + item.Categoria + '</span>' +
+      '<span class="item-saldo">Saldo: ' + item.Saldo_Atual + '</span>' +
+      '</div>';
+  }).join('');
+  dropdown.style.display = 'block';
+}
+
+function selecionarItem(id) {
+  var item = ESTOQUE_CACHE.find(function (i) { return i.ID_Patrimonio === id; });
+  if (!item) return;
+  itemSelecionado = item;
+
+  document.getElementById('mov-id-patrimonio').value = id;
+  document.getElementById('mov-item-search').value = '';
+  document.getElementById('dropdown-items').style.display = 'none';
+
+  var badge = document.getElementById('selected-item-display');
+  badge.innerHTML = '<span class="material-icons-round" style="font-size:16px;">check_circle</span>' +
+    '<strong>' + item.Descricao + '</strong>' +
+    '<span style="color:var(--text-muted);font-size:12px;">·</span>' +
+    '<span>' + item.Empresa_Dona + '</span>';
+  badge.style.display = 'flex';
+
+  var saldo = document.getElementById('saldo-preview');
+  document.getElementById('saldo-atual-display').textContent = item.Saldo_Atual;
+  saldo.style.display = 'flex';
+}
+
+// Fechar dropdown clicando fora
+document.addEventListener('click', function (e) {
+  if (!e.target.closest('.search-input-wrapper') && !e.target.closest('.dropdown-results')) {
+    var d = document.getElementById('dropdown-items');
+    if (d) d.style.display = 'none';
+  }
+});
+
+function salvarMovimentacao() {
+  var idPatrimonio = document.getElementById('mov-id-patrimonio').value;
+  var quantidade   = parseFloat(document.getElementById('mov-quantidade').value);
+  var empresa      = document.getElementById('mov-empresa').value;
+  var motivo       = document.getElementById('mov-motivo').value;
+  var tipo         = document.getElementById('mov-tipo').value;
+  var operador     = document.getElementById('mov-operador').value;
+  var obs          = document.getElementById('mov-obs').value;
+
+  if (!idPatrimonio) { showToast('Selecione um item do estoque.', 'error'); return; }
+  if (!quantidade || quantidade <= 0) { showToast('Informe uma quantidade válida.', 'error'); return; }
+  if (!empresa) { showToast('Selecione a empresa.', 'error'); return; }
+  if (!motivo)  { showToast('Selecione o motivo.', 'error'); return; }
+
+  setBtnLoading('btn-salvar-mov', true, 'Salvando...');
+
+  google.script.run
+    .withSuccessHandler(function (res) {
+      setBtnLoading('btn-salvar-mov', false, 'Confirmar Movimentação');
+      if (res.success) {
+        showToast(res.message, 'success');
+        limparFormMovimentacao();
+        carregarEstoque();
+        carregarHistorico();
+      } else {
+        showToast(res.error, 'error');
+      }
+    })
+    .withFailureHandler(function (err) {
+      setBtnLoading('btn-salvar-mov', false, 'Confirmar Movimentação');
+      showToast('Erro: ' + err.message, 'error');
+    })
+    .registrarMovimentacao({ id_patrimonio: idPatrimonio, quantidade: quantidade, empresa: empresa, motivo: motivo, tipo_movimento: tipo, operador: operador, observacao: obs });
+}
+
+function limparFormMovimentacao() {
+  document.getElementById('mov-id-patrimonio').value = '';
+  document.getElementById('mov-item-search').value = '';
+  document.getElementById('mov-quantidade').value = '';
+  document.getElementById('mov-empresa').value = '';
+  document.getElementById('mov-motivo').value = '';
+  document.getElementById('mov-operador').value = '';
+  document.getElementById('mov-obs').value = '';
+  document.getElementById('selected-item-display').style.display = 'none';
+  document.getElementById('saldo-preview').style.display = 'none';
+  itemSelecionado = null;
+  selecionarTipo('Entrada');
+}
+
+// =================================================================
+// REGISTRO
+// =================================================================
+var fotoBase64 = null;
+var fotoMime   = null;
+var fotoNome   = null;
+
+function previewFoto(input) {
+  if (!input.files || !input.files[0]) return;
+  var file = input.files[0];
+
+  if (file.size > 5 * 1024 * 1024) {
+    showToast('Arquivo muito grande. Máximo 5MB.', 'error');
+    return;
+  }
+
+  fotoNome = file.name;
+  fotoMime = file.type;
+
+  var reader = new FileReader();
+  reader.onload = function (e) {
+    var dataUrl = e.target.result;
+    fotoBase64 = dataUrl.split(',')[1];
+
+    document.getElementById('foto-preview-img').src = dataUrl;
+    document.getElementById('foto-preview-container').style.display = 'inline-block';
+    document.getElementById('upload-area').style.display = 'none';
+  };
+  reader.readAsDataURL(file);
+}
+
+function removerFoto() {
+  fotoBase64 = null; fotoMime = null; fotoNome = null;
+  document.getElementById('reg-foto-input').value = '';
+  document.getElementById('foto-preview-container').style.display = 'none';
+  document.getElementById('upload-area').style.display = 'block';
+}
+
+function salvarRegistro() {
+  var descricao  = document.getElementById('reg-descricao').value.trim();
+  var categoria  = document.getElementById('reg-categoria').value;
+  var empresa    = document.getElementById('reg-empresa').value;
+  var estado     = document.getElementById('reg-estado').value;
+  var saldo      = parseFloat(document.getElementById('reg-saldo').value) || 0;
+  var obs        = document.getElementById('reg-obs').value;
+
+  if (!descricao)  { showToast('Informe a descrição do item.', 'error'); return; }
+  if (!categoria)  { showToast('Selecione a categoria.', 'error'); return; }
+  if (!empresa)    { showToast('Selecione a empresa proprietária.', 'error'); return; }
+  if (!estado)     { showToast('Selecione o estado de conservação.', 'error'); return; }
+
+  showToast('Salvando item...', 'info');
+
+  function finalizarRegistro(urlFoto) {
+    var payload = {
+      descricao: descricao,
+      categoria: categoria,
+      empresa: empresa,
+      estado: estado,
+      saldo_inicial: saldo,
+      url_foto: urlFoto || '',
+      observacao: obs
+    };
+
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (res.success) {
+          showToast(res.message, 'success');
+          limparFormRegistro();
+          carregarEstoque();
+          carregarHistorico();
+        } else {
+          showToast(res.error, 'error');
+        }
+      })
+      .withFailureHandler(function (err) {
+        showToast('Erro: ' + err.message, 'error');
+      })
+      .registrarItem(payload);
+  }
+
+  if (fotoBase64) {
+    google.script.run
+      .withSuccessHandler(function (res) {
+        finalizarRegistro(res.success ? res.url : '');
+      })
+      .withFailureHandler(function () { finalizarRegistro(''); })
+      .uploadFoto(fotoBase64, fotoNome, fotoMime);
+  } else {
+    finalizarRegistro('');
+  }
+}
+
+function limparFormRegistro() {
+  document.getElementById('reg-descricao').value = '';
+  document.getElementById('reg-categoria').value = '';
+  document.getElementById('reg-empresa').value = '';
+  document.getElementById('reg-estado').value = '';
+  document.getElementById('reg-saldo').value = '0';
+  document.getElementById('reg-obs').value = '';
+  removerFoto();
+}
+
+// =================================================================
+// RELATÓRIO — ESTOQUE
+// =================================================================
+function carregarEstoque() {
+  document.getElementById('tbody-estoque').innerHTML =
+    '<tr><td colspan="7" class="loading-row"><span class="material-icons-round spin">rotate_right</span> Carregando...</td></tr>';
+
+  google.script.run
+    .withSuccessHandler(function (res) {
+      if (res.success) {
+        ESTOQUE_CACHE = res.data;
+        ESTOQUE_FILTRADO = res.data;
+        renderizarEstoque(res.data);
+      } else {
+        showToast(res.error, 'error');
+      }
+    })
+    .withFailureHandler(function (err) { showToast(err.message, 'error'); })
+    .getEstoque();
+}
+
+function renderizarEstoque(data) {
+  var tbody = document.getElementById('tbody-estoque');
+  var footer = document.getElementById('footer-estoque');
+  if (!data || data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" class="loading-row">Nenhum item cadastrado.</td></tr>';
+    footer.textContent = '';
+    return;
+  }
+  tbody.innerHTML = data.map(function (item) {
+    var fotoHtml = item.URL_Foto
+      ? '<img class="foto-thumb" src="' + item.URL_Foto + '" alt="foto" onclick="abrirModalFoto(\'' + item.URL_Foto + '\')">'
+      : '<span style="color:var(--text-muted);font-size:12px;">—</span>';
+    var saldoCor = item.Saldo_Atual <= 0 ? 'color:var(--danger)' : item.Saldo_Atual <= 5 ? 'color:var(--warning)' : 'color:var(--success)';
+    return '<tr>' +
+      '<td><code style="font-size:11px;color:var(--text-muted)">' + item.ID_Patrimonio + '</code></td>' +
+      '<td><strong>' + item.Descricao + '</strong></td>' +
+      '<td>' + item.Empresa_Dona + '</td>' +
+      '<td style="' + saldoCor + ';font-weight:700;font-size:15px;">' + item.Saldo_Atual + '</td>' +
+      '<td>' + item.Estado_Conservacao + '</td>' +
+      '<td><span class="badge badge-info">' + item.Categoria + '</span></td>' +
+      '<td>' + fotoHtml + '</td>' +
+      '</tr>';
+  }).join('');
+  footer.textContent = data.length + ' item(s) encontrado(s)';
+}
+
+// =================================================================
+// RELATÓRIO — HISTÓRICO
+// =================================================================
+function carregarHistorico() {
+  document.getElementById('tbody-historico').innerHTML =
+    '<tr><td colspan="7" class="loading-row"><span class="material-icons-round spin">rotate_right</span> Carregando...</td></tr>';
+
+  google.script.run
+    .withSuccessHandler(function (res) {
+      if (res.success) {
+        HISTORICO_CACHE = res.data.reverse(); // Mais recente primeiro
+        HISTORICO_FILTRADO = HISTORICO_CACHE;
+        renderizarHistorico(HISTORICO_CACHE);
+      } else {
+        showToast(res.error, 'error');
+      }
+    })
+    .withFailureHandler(function (err) { showToast(err.message, 'error'); })
+    .getMovimentacoes(null);
+}
+
+function renderizarHistorico(data) {
+  var tbody = document.getElementById('tbody-historico');
+  var footer = document.getElementById('footer-historico');
+  if (!data || data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" class="loading-row">Nenhuma movimentação encontrada.</td></tr>';
+    footer.textContent = '';
+    return;
+  }
+  tbody.innerHTML = data.map(function (mov) {
+    var tipoClass = mov.Tipo_Movimento === 'Entrada' ? 'badge-entrada' : 'badge-saida';
+    var tipoIcon  = mov.Tipo_Movimento === 'Entrada' ? 'arrow_downward' : 'arrow_upward';
+    return '<tr>' +
+      '<td style="white-space:nowrap;font-size:12px;color:var(--text-secondary)">' + mov.Data + '</td>' +
+      '<td><strong>' + mov.Descricao_Item + '</strong></td>' +
+      '<td>' + mov.Empresa + '</td>' +
+      '<td><span class="badge ' + tipoClass + '"><span class="material-icons-round" style="font-size:12px">' + tipoIcon + '</span> ' + mov.Tipo_Movimento + '</span></td>' +
+      '<td style="font-weight:600;">' + mov.Quantidade + '</td>' +
+      '<td>' + mov.Motivo + '</td>' +
+      '<td style="font-size:12px;color:var(--text-muted)">' + (mov.Operador || '—') + '</td>' +
+      '</tr>';
+  }).join('');
+  footer.textContent = data.length + ' registro(s) encontrado(s)';
+}
+
+// =================================================================
+// FILTROS
+// =================================================================
+function aplicarFiltros() {
+  var empresa  = document.getElementById('filtro-empresa').value;
+  var tipo     = document.getElementById('filtro-tipo').value;
+  var motivo   = document.getElementById('filtro-motivo').value;
+  var descricao = document.getElementById('filtro-descricao').value.toLowerCase();
+
+  if (CURRENT_SUBTAB === 'estoque-table') {
+    var filtrado = ESTOQUE_CACHE.filter(function (item) {
+      if (empresa && item.Empresa_Dona !== empresa) return false;
+      if (descricao && item.Descricao.toLowerCase().indexOf(descricao) === -1) return false;
+      return true;
+    });
+    ESTOQUE_FILTRADO = filtrado;
+    renderizarEstoque(filtrado);
+  } else {
+    var filtrado = HISTORICO_CACHE.filter(function (mov) {
+      if (empresa && mov.Empresa !== empresa) return false;
+      if (tipo && mov.Tipo_Movimento !== tipo) return false;
+      if (motivo && mov.Motivo !== motivo) return false;
+      if (descricao && mov.Descricao_Item.toLowerCase().indexOf(descricao) === -1) return false;
+      return true;
+    });
+    HISTORICO_FILTRADO = filtrado;
+    renderizarHistorico(filtrado);
+  }
+}
+
+function limparFiltros() {
+  document.getElementById('filtro-empresa').value = '';
+  document.getElementById('filtro-tipo').value = '';
+  document.getElementById('filtro-motivo').value = '';
+  document.getElementById('filtro-descricao').value = '';
+  aplicarFiltros();
+}
+
+// =================================================================
+// INVENTÁRIO
+// =================================================================
+function carregarInventario() {
+  document.getElementById('tbody-inventario').innerHTML =
+    '<tr><td colspan="4" class="loading-row"><span class="material-icons-round spin">rotate_right</span> Carregando estoque...</td></tr>';
+
+  google.script.run
+    .withSuccessHandler(function (res) {
+      if (res.success) renderizarInventario(res.data);
+      else showToast(res.error, 'error');
+    })
+    .withFailureHandler(function (err) { showToast(err.message, 'error'); })
+    .getEstoqueParaInventario();
+}
+
+function renderizarInventario(data) {
+  var tbody = document.getElementById('tbody-inventario');
+  if (!data || data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" class="loading-row">Nenhum item no estoque.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = data.map(function (item) {
+    return '<tr>' +
+      '<td><code style="font-size:11px;color:var(--text-muted)">' + item.ID_Patrimonio + '</code></td>' +
+      '<td><strong>' + item.Descricao + '</strong></td>' +
+      '<td style="text-align:center;font-weight:600;">' + item.Saldo_Sistema + '</td>' +
+      '<td style="text-align:center;">' +
+        '<input type="number" class="inv-qtde-input" ' +
+        'data-id="' + item.ID_Patrimonio + '" ' +
+        'min="0" step="0.01" placeholder="—" ' +
+        'oninput="atualizarDivergencia(this,' + item.Saldo_Sistema + ')">' +
+        '<span class="divergencia-display" id="div-' + item.ID_Patrimonio + '" style="margin-left:8px;font-size:12px;"></span>' +
+      '</td>' +
+      '</tr>';
+  }).join('');
+}
+
+function atualizarDivergencia(input, saldoSistema) {
+  var contado = parseFloat(input.value);
+  var divEl = document.getElementById('div-' + input.getAttribute('data-id'));
+  if (isNaN(contado) || input.value === '') { divEl.textContent = ''; return; }
+  var div = contado - saldoSistema;
+  if (div === 0) { divEl.textContent = '✓'; divEl.className = 'divergencia-display divergencia-pos'; }
+  else if (div > 0) { divEl.textContent = '+' + div; divEl.className = 'divergencia-display divergencia-pos'; }
+  else { divEl.textContent = div; divEl.className = 'divergencia-display divergencia-neg'; }
+}
+
+function salvarInventario() {
+  var inputs = document.querySelectorAll('#tbody-inventario .inv-qtde-input');
+  var operador = document.getElementById('inv-operador').value.trim();
+  var itens = [];
+
+  inputs.forEach(function (inp) {
+    if (inp.value !== '' && !isNaN(parseFloat(inp.value))) {
+      itens.push({ id_patrimonio: inp.getAttribute('data-id'), qtde_contada: parseFloat(inp.value) });
+    }
+  });
+
+  if (itens.length === 0) { showToast('Nenhuma contagem preenchida.', 'error'); return; }
+
+  showToast('Salvando inventário (' + itens.length + ' itens)...', 'info');
+  google.script.run
+    .withSuccessHandler(function (res) {
+      if (res.success) {
+        showToast(res.message, 'success');
+        carregarEstoque();
+        carregarHistorico();
+        carregarInventario();
+        document.getElementById('inv-operador').value = '';
+      } else {
+        showToast(res.error, 'error');
+      }
+    })
+    .withFailureHandler(function (err) { showToast(err.message, 'error'); })
+    .registrarInventario({ itens: itens, operador: operador });
+}
+
+// =================================================================
+// MODAL FOTO
+// =================================================================
+function abrirModalFoto(url) {
+  document.getElementById('modal-foto-img').src = url;
+  document.getElementById('modal-foto').style.display = 'flex';
+}
+function fecharModalFoto() {
+  document.getElementById('modal-foto').style.display = 'none';
+}
+
+// =================================================================
+// TOAST NOTIFICATIONS
+// =================================================================
+function showToast(msg, type) {
+  type = type || 'info';
+  var iconMap = { success: 'check_circle', error: 'error', info: 'info' };
+  var container = document.getElementById('toast-container');
+  var toast = document.createElement('div');
+  toast.className = 'toast ' + type;
+  toast.innerHTML =
+    '<span class="material-icons-round">' + iconMap[type] + '</span>' +
+    '<span class="toast-msg">' + msg + '</span>';
+  container.appendChild(toast);
+
+  setTimeout(function () {
+    toast.classList.add('hide');
+    setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 350);
+  }, 4000);
+}
+
+// =================================================================
+// UTILIDADES UI
+// =================================================================
+function setBtnLoading(id, loading, text) {
+  var btn = document.getElementById(id);
+  if (!btn) return;
+  btn.disabled = loading;
+  btn.innerHTML = loading
+    ? '<span class="material-icons-round spin">rotate_right</span> ' + text
+    : '<span class="material-icons-round">save</span> ' + text;
+}
+</script>
